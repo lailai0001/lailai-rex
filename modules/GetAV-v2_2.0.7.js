@@ -1,3 +1,6 @@
+// v2.0.7（2026-12-19 用户令）：getav.co 作主域名（不开 VPN 可直连），getav.me 作备用。
+// 两域同一站（页脚品牌 GetAV.NET，API 结构一致，实测 co 的 /api/genres/232 回同款 JSON）。
+// api() 取数顺序：co 直连 → me 直连 → site-fetch(me)（白名单内，CF 出口暂被站方拦，留末腿）。
 // v2.0.2：AVDB 样式详情修正（真 API 实测）：/api/movies?search= 与 ?genre= 会被站方忽略（恒回全站 61995 条），
 // 演员/分类点按与搜索原来全是错内容。改走实测干净的 ID 端点：演员 /api/stars/<id>（白石茉莉奈 103 部，
 // JUR-851/840 验真为本人作品）、分类 /api/genres/<id>（巨乳 DLDSS-587/START-654 验真）；搜索改 /api/search?q=
@@ -9,18 +12,19 @@ WidgetMetadata = {
   requiredVersion: "0.0.1",
   description: "GetAV - 高清AV在线",
   author: "rewrite",
-  site: "https://getav.me",
+  site: "https://getav.co",
   detailCacheDuration: 1800,
   modules: [
-    { id: "latest", title: "最新", functionName: "loadLatest", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "leak", title: "无码流出", functionName: "loadLeak", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "bigass", title: "大屁股", functionName: "loadBigAss", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "bigboobs", title: "巨乳", functionName: "loadBigBoobs", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
-    { id: "hot", title: "热门", functionName: "loadHot", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
-    { id: "uncensored", title: "无码", functionName: "loadUncensored", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
-    { id: "censored", title: "有码", functionName: "loadCensored", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
-    { id: "actress", title: "女优", functionName: "loadStarIndex", cacheDuration: 3600, params: [{ name: "page", title: "页码", type: "page" }] },
-    { id: "subtitle", title: "字幕", functionName: "loadSubtitle", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "latest", title: "最近更新", functionName: "loadLatest", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "hot", title: "热门影片", functionName: "loadHot", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "uncensored", title: "无码影片", functionName: "loadUncensored", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "censored", title: "有码影片", functionName: "loadCensored", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "subtitle", title: "字幕专区", functionName: "loadSubtitle", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "k4", title: "4K超高清", functionName: "load4K", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
+    { id: "new", title: "新片上市", functionName: "loadNew", cacheDuration: 600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "genres", title: "类别", functionName: "loadGenreIndex", cacheDuration: 3600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "series", title: "系列", functionName: "loadSeriesIndex", cacheDuration: 3600, params: [{ name: "page", title: "页码", type: "page" }] },
     { id: "studios", title: "片商", functionName: "loadStudioIndex", cacheDuration: 3600, params: [{ name: "page", title: "页码", type: "page" }] }
@@ -35,7 +39,8 @@ WidgetMetadata = {
   }
 };
 
-var BASE = "https://getav.me";
+var BASES = ["https://getav.co", "https://getav.me"];
+var BASE = BASES[0];
 
 function ok(resp) {
   if (!resp) return false;
@@ -45,12 +50,14 @@ function ok(resp) {
 }
 
 async function api(path) {
-  var urls = ["https://f4-sess-acme-a76e1.vercel.app/api/dfetch?u=" + encodeURIComponent(BASE + path), BASE + path, "https://site-fetch.li768435813.workers.dev/?u=" + encodeURIComponent(BASE + path)];
+  var urls = [];
+  for (var b = 0; b < BASES.length; b++) urls.push(BASES[b] + path);
+  urls.push("https://site-fetch.li768435813.workers.dev/?u=" + encodeURIComponent(BASES[1] + path));
   for (var i = 0; i < urls.length; i++) {
     try {
       var resp = await Widget.http.get(urls[i], {
         headers: { "Accept": "application/json", "User-Agent": "Mozilla/5.0" },
-        timeout: 20000
+        timeout: 12000
       });
       if (!ok(resp)) continue;
       var d = resp.data;
@@ -94,11 +101,7 @@ function toItems(movies) {
 async function loadCat(category, params) {
   params = params || {};
   var page = Math.max(1, parseInt(params.page, 10) || 1);
-  var extra = "";
-  if (category === "hot") extra = "&sortBy=views";
-  else if (category === "subtitle") extra = "&subtitle=true";
-  else if (category === "uncensored" || category === "censored") extra = "&category=" + category;
-  var d = await api("/api/movies?limit=24&page=" + page + "&locale=zh" + extra);
+  var d = await api("/api/movies?category=" + category + "&sortBy=latest&limit=20&page=" + page + "&locale=zh");
   if (!d) return [];
   var movies = (d.data && d.data.movies) || d.movies || [];
   return toItems(movies);
@@ -116,9 +119,8 @@ async function searchVideos(params) {
 }
 
 // 演员/分类 ID 端点（实测干净，见文件头）：/api/stars/<id>、/api/genres/<id> 均自带 movies + pagination
-async function starMovies(id, page) {
-  var pg = Math.max(1, parseInt(page, 10) || 1);
-  var d = await api("/api/stars/" + encodeURIComponent(String(id)) + "?locale=zh&page=" + pg + "&limit=24");
+async function starMovies(id) {
+  var d = await api("/api/stars/" + encodeURIComponent(String(id)));
   if (!d) return [];
   var movies = (d.data && d.data.movies) || [];
   return toItems(movies);
@@ -200,17 +202,6 @@ async function loadStudioIndex(params) {
   return arr.map(function (g) { return taxCard("studio:" + g.id, g.name, g.movieCount, taxCoverOf(g), g.originalName || ""); });
 }
 
-async function loadStarIndex(params) {
-  params = params || {};
-  var page = Math.max(1, parseInt(params.page, 10) || 1);
-  var d = await api("/api/stars?locale=zh&limit=100&page=" + page);
-  var arr = (d && d.data && d.data.stars) || [];
-  return arr.map(function (g) {
-    var cover = g.localAvatar ? STATIC_HOST + g.localAvatar : (g.avatar || taxCoverOf(g));
-    return taxCard("actor:" + g.id, g.name, g.movieCount, cover, g.originalName || "");
-  });
-}
-
 async function loadLeak(p) { return genreMovies("232", p && p.page); }
 async function loadBigAss(p) { return genreMovies("230", p && p.page); }
 async function loadBigBoobs(p) { return genreMovies("1", p && p.page); }
@@ -220,7 +211,7 @@ function taxWorksFor(token, page) {
   var pg = Math.max(1, parseInt(page, 10) || 1);
   if (t.indexOf("actor:") === 0) {
     var aid = t.slice(6);
-    if (/^\d+$/.test(aid)) return starMovies(aid, pg);
+    if (/^\d+$/.test(aid)) return starMovies(aid);
     return searchVideos({ keyword: aid, page: pg });
   }
   if (t.indexOf("tag:") === 0) {
@@ -241,7 +232,7 @@ async function loadList(params) {
   if (!token) return loadCat("latest", params);
   if (token.indexOf("actor:") === 0 || token.indexOf("tag:") === 0 || token.indexOf("series:") === 0 || token.indexOf("studio:") === 0) return taxWorksFor(token, params.page);
   var sm = token.match(/\/stars?\/(\d+)/);
-  if (sm) return starMovies(sm[1], params.page);
+  if (sm) return starMovies(sm[1]);
   var gm = token.match(/\/genres?\/(\d+)/);
   if (gm) return genreMovies(gm[1]);
   if (token.indexOf("/") < 0) return searchVideos({ keyword: token, page: 1 });
